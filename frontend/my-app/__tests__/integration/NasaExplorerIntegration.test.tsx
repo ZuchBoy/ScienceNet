@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { NasaExplorerController } from "@/controllers/NasaExplorerController";
 import type { NasaRepository } from "@/models/NasaApiClient";
 import { NasaExplorerView } from "@/views/NasaExplorerView";
+import type { RawNasaSearchResponse } from "@/models/NasaMediaEntry";
 
 afterEach(() => {
   cleanup();
@@ -89,5 +90,89 @@ describe("NasaExplorerView Integration", () => {
         "Wpisz frazę wyszukiwania."
       );
     });
+  });
+
+  it("renders translated NASA text and the English fallback for failed translations", async () => {
+    const repository: NasaRepository = {
+      fetchWelcome: async () => ({ message: "Welcome to FastAPI" }),
+      search: async () => ({
+        collection: {
+          items: [
+            {
+              data: [
+                {
+                  nasa_id: "NASA-PL",
+                  title: "Pozostałość supernowej",
+                  description: "Przetłumaczony opis.",
+                },
+              ],
+            },
+            {
+              data: [
+                {
+                  nasa_id: "NASA-EN",
+                  title: "English fallback title",
+                  description: "English fallback description.",
+                },
+              ],
+            },
+          ],
+        },
+      }),
+    };
+
+    render(
+      <NasaExplorerView controller={new NasaExplorerController(repository)} />
+    );
+
+    expect(
+      await screen.findByRole("heading", { name: "Pozostałość supernowej" })
+    ).toBeDefined();
+    expect(
+      await screen.findByRole("heading", { name: "English fallback title" })
+    ).toBeDefined();
+    expect(screen.getByText("English fallback description.")).toBeDefined();
+  });
+
+  it("shows a loading state during NASA searches and clears it after completion", async () => {
+    let finishSearch: ((result: RawNasaSearchResponse) => void) | undefined;
+    const repository: NasaRepository = {
+      fetchWelcome: async () => ({ message: "Welcome to FastAPI" }),
+      search: async () =>
+        new Promise((resolve) => {
+          finishSearch = resolve;
+        }),
+    };
+
+    render(
+      <NasaExplorerView controller={new NasaExplorerController(repository)} />
+    );
+
+    const searchingButton = await screen.findByRole("button", {
+      name: "Szukanie...",
+    });
+    expect((searchingButton as HTMLButtonElement).disabled).toBe(true);
+    if (!finishSearch) {
+      throw new Error("NASA search did not start.");
+    }
+    finishSearch({ collection: { items: [] } });
+    expect(await screen.findByRole("button", { name: "Szukaj" })).toBeDefined();
+  });
+
+  it("shows errors from failed NASA requests", async () => {
+    const failingRepository: NasaRepository = {
+      fetchWelcome: async () => ({ message: "Welcome to FastAPI" }),
+      search: async () => {
+        throw new Error("Błąd HTTP: 502");
+      },
+    };
+    render(
+      <NasaExplorerView
+        controller={new NasaExplorerController(failingRepository)}
+      />
+    );
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Błąd HTTP: 502");
   });
 });

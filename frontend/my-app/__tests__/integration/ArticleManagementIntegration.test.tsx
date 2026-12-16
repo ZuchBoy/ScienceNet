@@ -181,4 +181,31 @@ describe("ArticleManagementView Integration", () => {
     ).toBeDefined();
     expect(listArticles).toHaveBeenCalledTimes(2);
   });
+
+  it("shows the article loading state until the list request completes", async () => {
+    let finishList: ((articles: Article[]) => void) | undefined;
+    const repository: ArticleRepository = {
+      listArticles: () =>
+        new Promise((resolve) => {
+          finishList = resolve;
+        }),
+      getArticle: async () => ARTICLE,
+      createArticle: async () => ARTICLE,
+      updateArticle: async () => ARTICLE,
+      deleteArticle: async () => undefined,
+    };
+
+    render(
+      <ArticleManagementView controller={new ArticlesController(repository)} />
+    );
+
+    expect(screen.getByText("Ładowanie artykułów...")).toBeDefined();
+    if (!finishList) {
+      throw new Error("Article list request did not start.");
+    }
+    finishList([ARTICLE]);
+    expect(
+      await screen.findByRole("heading", { name: ARTICLE.title })
+    ).toBeDefined();
+  });
 });

@@ -23,18 +23,40 @@ test.describe("NASA Explorer E2E", () => {
                 data: [
                   {
                     nasa_id: "PIA00001",
-                    title: "Supernova Remnant Cassiopeia A",
+                    title: "Pozostałość supernowej Kasjopei A",
+                    title_en: "Supernova Remnant Cassiopeia A",
+                    title_pl: "Pozostałość supernowej Kasjopei A",
                     description:
+                      "Pełny artykuł naukowy o rozprzestrzenianiu się pozostałości supernowej.",
+                    description_en:
                       "Full scientific article explaining the Supernova remnant expansion.",
+                    description_pl:
+                      "Pełny artykuł naukowy o rozprzestrzenianiu się pozostałości supernowej.",
                     date_created: "2024-06-15T00:00:00Z",
                     center: "CXC",
                     media_type: "image",
+                    translation_status: "completed",
                   },
                 ],
                 links: [
                   {
                     href: "https://images-assets.nasa.gov/image/PIA00001/PIA00001~thumb.jpg",
                     rel: "preview",
+                  },
+                ],
+              },
+              {
+                data: [
+                  {
+                    nasa_id: "PIA00002",
+                    title: "English fallback title",
+                    title_en: "English fallback title",
+                    title_pl: null,
+                    description: "English fallback description.",
+                    description_en: "English fallback description.",
+                    description_pl: null,
+                    translation_status: "translation_failed",
+                    media_type: "article",
                   },
                 ],
               },
@@ -48,13 +70,22 @@ test.describe("NASA Explorer E2E", () => {
 
     await expect(page.getByText("Welcome to FastAPI")).toBeVisible();
     await expect(
-      page.getByRole("heading", { name: "Supernova Remnant Cassiopeia A" }).first()
+      page
+        .getByRole("heading", { name: "Pozostałość supernowej Kasjopei A" })
+        .first()
+    ).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "English fallback title" })
     ).toBeVisible();
 
-    await page.getByRole("button", { name: "Czytaj artykuł" }).click();
+    await page
+      .getByRole("article")
+      .filter({ hasText: "PIA00001" })
+      .getByRole("button", { name: "Czytaj artykuł" })
+      .click();
     const articleModal = page.getByRole("dialog");
     await expect(articleModal).toContainText(
-      "Full scientific article explaining the Supernova remnant expansion."
+      "Pełny artykuł naukowy o rozprzestrzenianiu się pozostałości supernowej."
     );
     await articleModal.getByRole("button", { name: "Zamknij" }).click();
     await expect(articleModal).toBeHidden();
