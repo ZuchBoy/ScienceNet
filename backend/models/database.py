@@ -7,6 +7,10 @@ from pymongo.errors import PyMongoError
 from config import Settings
 
 
+class DatabaseNotConnectedError(RuntimeError):
+    """Raised when database access is requested before connecting."""
+
+
 class DatabaseManager:
     """Singleton managing the async MongoDB client, database handle, and indexes."""
 
@@ -60,7 +64,7 @@ class DatabaseManager:
     def get_database(self) -> Any:
         """Return the active database instance or raise if disconnected."""
         if self._db is None:
-            raise RuntimeError("Database is not connected.")
+            raise DatabaseNotConnectedError("Database is not connected.")
         return self._db
 
     def get_collection(self, name: str) -> Any:
