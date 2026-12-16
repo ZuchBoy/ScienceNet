@@ -177,6 +177,11 @@ async def test_translate_text_splits_long_text_into_multiple_requests(
         (200, {"responseStatus": 200, "responseData": None}, "missing responseData"),
         (
             200,
+            {"responseStatus": 200, "responseData": {"translatedText": 42}},
+            "missing translatedText",
+        ),
+        (
+            200,
             {"responseStatus": 200, "responseData": {"translatedText": "   "}},
             "missing translatedText",
         ),
@@ -210,7 +215,7 @@ async def test_translate_text_raises_on_api_errors(
 
     service = TranslationService(
         transport=httpx.MockTransport(handler),
-        settings=Settings(_env_file=None),
+        settings=Settings(_env_file=None, mymemory_max_retries=0),
     )
 
     with pytest.raises(TranslationError, match=expected_msg):
@@ -226,7 +231,7 @@ async def test_translate_text_raises_on_timeout_and_request_error(
 
     service = TranslationService(
         transport=httpx.MockTransport(timeout_handler),
-        settings=Settings(_env_file=None),
+        settings=Settings(_env_file=None, mymemory_max_retries=0),
     )
     with pytest.raises(TranslationError, match="timed out"):
         await service.translate_text("Supernova")
@@ -236,10 +241,131 @@ async def test_translate_text_raises_on_timeout_and_request_error(
 
     service = TranslationService(
         transport=httpx.MockTransport(connect_handler),
-        settings=Settings(_env_file=None),
+        settings=Settings(_env_file=None, mymemory_max_retries=0),
     )
     with pytest.raises(TranslationError, match="request failed"):
         await service.translate_text("Supernova")
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("transient_status", [408, 429, 503])
+async def test_translate_text_retries_transient_failures_with_backoff(
+    reset_translation_service, monkeypatch, transient_status
+):
+    attempts = 0
+    delays: list[float] = []
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        if attempts < 3:
+            return httpx.Response(
+                transient_status,
+                json={"error": "temporarily unavailable"},
+            )
+        return httpx.Response(
+            200,
+            json={
+                "responseStatus": 200,
+                "responseData": {"translatedText": "Supernowa"},
+            },
+        )
+
+    async def record_sleep(delay: float) -> None:
+        delays.append(delay)
+
+    monkeypatch.setattr("models.translation_service.asyncio.sleep", record_sleep)
+    service = TranslationService(
+        transport=httpx.MockTransport(handler),
+        settings=Settings(_env_file=None, mymemory_max_retries=2),
+    )
+
+    assert await service.translate_text("Supernova") == "Supernowa"
+    assert attempts == 3
+    assert delays == [0.25, 0.5]
+
+
+@pytest.mark.anyio
+async def test_translate_text_retries_network_failures(
+    reset_translation_service, monkeypatch
+):
+    attempts = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise httpx.ConnectError("Temporary network failure", request=request)
+        return httpx.Response(
+            200,
+            json={
+                "responseStatus": 200,
+                "responseData": {"translatedText": "Supernowa"},
+            },
+        )
+
+    async def skip_backoff(_delay: float) -> None:
+        return None
+
+    monkeypatch.setattr("models.translation_service.asyncio.sleep", skip_backoff)
+    service = TranslationService(
+        transport=httpx.MockTransport(handler),
+        settings=Settings(_env_file=None, mymemory_max_retries=1),
+    )
+
+    assert await service.translate_text("Supernova") == "Supernowa"
+    assert attempts == 2
+
+
+@pytest.mark.anyio
+async def test_translate_text_does_not_retry_permanent_api_errors(
+    reset_translation_service, monkeypatch
+):
+    attempts = 0
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        return httpx.Response(400, json={"error": "bad request"})
+
+    async def unexpected_sleep(_delay: float) -> None:
+        pytest.fail("Permanent errors must not be retried.")
+
+    monkeypatch.setattr("models.translation_service.asyncio.sleep", unexpected_sleep)
+    service = TranslationService(
+        transport=httpx.MockTransport(handler),
+        settings=Settings(_env_file=None, mymemory_max_retries=5),
+    )
+
+    with pytest.raises(TranslationError, match="HTTP status 400"):
+        await service.translate_text("Supernova")
+    assert attempts == 1
+
+
+@pytest.mark.anyio
+async def test_translate_item_fields_rejects_unchanged_english_response(
+    reset_translation_service,
+):
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "responseStatus": 200,
+                "responseData": {"translatedText": request.url.params["q"]},
+            },
+        )
+
+    service = TranslationService(
+        transport=httpx.MockTransport(handler),
+        settings=Settings(_env_file=None),
+    )
+
+    result = await service.translate_item_fields("Supernova", "Bright star.")
+
+    assert result.status == TranslationStatus.TRANSLATION_FAILED
+    assert result.title is None
+    assert result.description is None
+    assert "unchanged" in (result.error or "")
 
 
 @pytest.mark.anyio
@@ -277,7 +403,7 @@ async def test_translate_item_fields_success_and_partial_failure(
 
     service = TranslationService(
         transport=httpx.MockTransport(failing_handler),
-        settings=Settings(_env_file=None),
+        settings=Settings(_env_file=None, mymemory_max_retries=0),
     )
     failed_result = await service.translate_item_fields(
         "Supernova", "A bright star explosion."
@@ -302,7 +428,7 @@ async def test_translate_item_fields_success_and_partial_failure(
 
     service = TranslationService(
         transport=httpx.MockTransport(warning_handler),
-        settings=Settings(_env_file=None),
+        settings=Settings(_env_file=None, mymemory_max_retries=0),
     )
     warning_result = await service.translate_item_fields(
         "Supernova", "A bright star explosion."

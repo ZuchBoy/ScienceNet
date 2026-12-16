@@ -1,3 +1,4 @@
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -16,4 +17,4 @@ class Settings(BaseSettings):
     mymemory_contact_email: str = ""
     mymemory_api_url: str = "https://api.mymemory.translated.net/get"
     mymemory_timeout_seconds: float = 10.0
-    mymemory_max_retries: int = 3
+    mymemory_max_retries: int = Field(default=3, ge=0, le=5)

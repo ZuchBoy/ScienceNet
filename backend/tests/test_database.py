@@ -42,11 +42,18 @@ class FakeDatabase:
 
 
 class FakeMongoClient:
-    def __init__(self, uri: str, fail_ping: bool = False, fail_index: bool = False):
+    def __init__(
+        self,
+        uri: str,
+        fail_ping: bool = False,
+        fail_index: bool = False,
+        fail_close: bool = False,
+    ):
         self.uri = uri
         self.databases: dict[str, FakeDatabase] = {}
         self.admin = FakeAdmin(should_fail=fail_ping)
         self.fail_index = fail_index
+        self.fail_close = fail_close
         self.closed = False
 
     def __getitem__(self, name: str) -> FakeDatabase:
@@ -55,6 +62,8 @@ class FakeMongoClient:
         return self.databases[name]
 
     async def close(self) -> None:
+        if self.fail_close:
+            raise PyMongoError("client close failed")
         self.closed = True
 
 
@@ -166,3 +175,18 @@ async def test_connect_passes_configurable_server_selection_timeout(
 
     assert len(captured_kwargs) == 1
     assert captured_kwargs[0]["serverSelectionTimeoutMS"] == 2500
+
+
+@pytest.mark.anyio
+async def test_close_clears_handles_when_client_close_fails(reset_database_manager):
+    client = FakeMongoClient("mongodb://localhost:27017", fail_close=True)
+    reset_database_manager._client = client
+    reset_database_manager._db = FakeDatabase("sciencenet_test")
+
+    with pytest.raises(PyMongoError, match="client close failed"):
+        await reset_database_manager.close()
+
+    assert reset_database_manager._client is None
+    assert reset_database_manager._db is None
+    with pytest.raises(RuntimeError, match="Database is not connected."):
+        reset_database_manager.get_database()

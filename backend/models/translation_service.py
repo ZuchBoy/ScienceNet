@@ -1,3 +1,4 @@
+import asyncio
 import re
 from dataclasses import dataclass
 from enum import StrEnum
@@ -19,6 +20,10 @@ class TranslationStatus(StrEnum):
 
 class TranslationError(Exception):
     """Raised when MyMemory translation fails or returns an invalid response."""
+
+    def __init__(self, message: str, retryable: bool = False):
+        super().__init__(message)
+        self.retryable = retryable
 
 
 @dataclass(frozen=True)
@@ -138,6 +143,16 @@ class TranslationService:
         if email:
             params["de"] = email
 
+        max_retries = self._settings.mymemory_max_retries
+        for attempt in range(max_retries + 1):
+            try:
+                return await self._request_translation(chunk, params)
+            except TranslationError as exc:
+                if not exc.retryable or attempt == max_retries:
+                    raise
+                await asyncio.sleep(min(0.25 * (2**attempt), 2.0))
+
+    async def _request_translation(self, chunk: str, params: dict[str, str]) -> str:
         try:
             async with httpx.AsyncClient(
                 transport=self._transport,
@@ -150,18 +165,29 @@ class TranslationService:
                 response.raise_for_status()
                 payload = response.json()
         except httpx.TimeoutException as exc:
-            raise TranslationError(f"MyMemory request timed out: {exc}") from exc
+            raise TranslationError(
+                f"MyMemory request timed out: {exc}", retryable=True
+            ) from exc
         except httpx.HTTPStatusError as exc:
             status = exc.response.status_code
             if status == 429:
                 raise TranslationError(
-                    "MyMemory rate limit exceeded (HTTP 429)."
+                    "MyMemory rate limit exceeded (HTTP 429).",
+                    retryable=True,
+                ) from exc
+            if status == 408:
+                raise TranslationError(
+                    "MyMemory request timed out (HTTP 408).",
+                    retryable=True,
                 ) from exc
             raise TranslationError(
-                f"MyMemory API returned HTTP status {status}."
+                f"MyMemory API returned HTTP status {status}.",
+                retryable=status >= 500,
             ) from exc
         except httpx.RequestError as exc:
-            raise TranslationError(f"MyMemory request failed: {exc}") from exc
+            raise TranslationError(
+                f"MyMemory request failed: {exc}", retryable=True
+            ) from exc
         except ValueError as exc:
             raise TranslationError("MyMemory returned invalid JSON.") from exc
 
@@ -175,7 +201,11 @@ class TranslationService:
         if response_status != 200:
             details = payload.get("responseDetails") or "Unknown API error"
             raise TranslationError(
-                f"MyMemory error (status {response_status}): {details}"
+                f"MyMemory error (status {response_status}): {details}",
+                retryable=(
+                    isinstance(response_status, int)
+                    and (response_status in (408, 429) or response_status >= 500)
+                ),
             )
 
         response_data = payload.get("responseData")
@@ -190,6 +220,10 @@ class TranslationService:
         if normalized_translation.upper().startswith("MYMEMORY WARNING:"):
             raise TranslationError(
                 f"MyMemory quota warning returned: {normalized_translation}"
+            )
+        if normalized_translation.casefold() == chunk.strip().casefold():
+            raise TranslationError(
+                "MyMemory returned unchanged source text; translation is invalid."
             )
 
         return normalized_translation

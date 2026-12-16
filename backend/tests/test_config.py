@@ -1,3 +1,6 @@
+import pytest
+from pydantic import ValidationError
+
 from config import Settings
 
 
@@ -37,3 +40,9 @@ def test_settings_reads_environment(monkeypatch):
     assert settings.mymemory_contact_email == "dev@example.com"
     assert settings.mymemory_timeout_seconds == 5.5
     assert settings.mymemory_max_retries == 2
+
+
+@pytest.mark.parametrize("max_retries", [-1, 6])
+def test_settings_rejects_out_of_range_translation_retries(max_retries):
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, mymemory_max_retries=max_retries)

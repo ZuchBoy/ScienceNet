@@ -47,7 +47,7 @@ class DatabaseManager:
         self._db = self._client[target_db_name]
         try:
             await self.ensure_indexes()
-        except Exception:
+        except BaseException:
             await self.close()
             raise
 
@@ -79,7 +79,9 @@ class DatabaseManager:
 
     async def close(self) -> None:
         """Close the active MongoDB client and clear cached handles."""
-        if self._client is not None:
-            await self._client.close()
-        self._client = None
-        self._db = None
+        try:
+            if self._client is not None:
+                await self._client.close()
+        finally:
+            self._client = None
+            self._db = None
