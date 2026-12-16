@@ -9,6 +9,8 @@
     "lint": "eslint",
     "test": "vitest run",
     "test:e2e": "playwright test --headed",
+    "test:e2e:chromium": "playwright test --headed --project=chromium",
+    "test:e2e:firefox": "playwright test --headed --project=firefox",
     "test:mutation": "stryker run"
   },
   "dependencies": {
