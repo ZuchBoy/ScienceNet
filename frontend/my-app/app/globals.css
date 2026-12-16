@@ -1,0 +1,83 @@
+@import "tailwindcss";
+
+:root {
+  --md-surface: #f4f6fb;
+  --md-surface-container: #ffffff;
+  --md-surface-container-low: #f8faff;
+  --md-surface-container-high: #edf1fa;
+  --md-on-surface: #181c24;
+  --md-on-surface-variant: #525a6a;
+  --md-primary: #3b5bdb;
+  --md-on-primary: #ffffff;
+  --md-primary-container: #e0e7ff;
+  --md-on-primary-container: #1a2865;
+  --md-secondary-container: #dff5f2;
+  --md-on-secondary-container: #0f4c45;
+  --md-outline: rgba(24, 28, 36, 0.1);
+  --md-outline-strong: rgba(24, 28, 36, 0.18);
+  --md-elevation-1: 0 1px 3px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+  --md-elevation-2: 0 8px 24px rgba(27, 42, 107, 0.08), 0 2px 6px rgba(15, 23, 42, 0.04);
+}
+
+@theme inline {
+  --color-background: var(--md-surface);
+  --color-foreground: var(--md-on-surface);
+  --color-surface: var(--md-surface);
+  --color-surface-container: var(--md-surface-container);
+  --color-surface-container-low: var(--md-surface-container-low);
+  --color-surface-container-high: var(--md-surface-container-high);
+  --color-on-surface: var(--md-on-surface);
+  --color-on-surface-variant: var(--md-on-surface-variant);
+  --color-primary: var(--md-primary);
+  --color-on-primary: var(--md-on-primary);
+  --color-primary-container: var(--md-primary-container);
+  --color-on-primary-container: var(--md-on-primary-container);
+  --color-secondary-container: var(--md-secondary-container);
+  --color-on-secondary-container: var(--md-on-secondary-container);
+  --color-outline: var(--md-outline);
+  --color-outline-strong: var(--md-outline-strong);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --md-surface: #0e1118;
+    --md-surface-container: #171c26;
+    --md-surface-container-low: #131720;
+    --md-surface-container-high: #1f2533;
+    --md-on-surface: #eaedf5;
+    --md-on-surface-variant: #a2acc0;
+    --md-primary: #93adff;
+    --md-on-primary: #0f1e54;
+    --md-primary-container: #243678;
+    --md-on-primary-container: #dce4ff;
+    --md-secondary-container: #163d3a;
+    --md-on-secondary-container: #b5efe8;
+    --md-outline: rgba(234, 237, 245, 0.1);
+    --md-outline-strong: rgba(234, 237, 245, 0.2);
+    --md-elevation-1: 0 1px 3px rgba(0, 0, 0, 0.35), 0 1px 2px rgba(0, 0, 0, 0.25);
+    --md-elevation-2: 0 10px 28px rgba(0, 0, 0, 0.45), 0 2px 8px rgba(0, 0, 0, 0.3);
+  }
+}
+
+body {
+  background-color: var(--md-surface);
+  background-image:
+    radial-gradient(circle at 12% 10%, color-mix(in srgb, var(--md-primary) 10%, transparent), transparent 42%),
+    radial-gradient(circle at 88% 18%, color-mix(in srgb, var(--md-secondary-container) 35%, transparent), transparent 38%);
+  color: var(--md-on-surface);
+  font-family: var(--font-geist-sans), system-ui, -apple-system, sans-serif;
+}
+
+.md-card {
+  background-color: var(--md-surface-container);
+  border: 1px solid var(--md-outline);
+  box-shadow: var(--md-elevation-1);
+}
+
+.md-card-elevated {
+  background-color: var(--md-surface-container);
+  border: 1px solid var(--md-outline);
+  box-shadow: var(--md-elevation-2);
+}

@@ -1,0 +1,10 @@
+# Environment files (keep .env.example templates)
+.env
+.env.*
+!.env.example
+!**/.env.example
+
+# Python virtual environments and caches
+.venv/
+__pycache__/
+.pytest_cache/

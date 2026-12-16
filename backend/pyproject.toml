@@ -1,0 +1,11 @@
+[tool.black]
+line-length = 88
+target-version = ["py312"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+
+[tool.mutmut]
+paths_to_mutate = ["main.py", "models/", "controllers/"]
+tests_dir = ["tests/"]
