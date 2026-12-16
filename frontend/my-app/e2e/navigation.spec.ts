@@ -6,25 +6,45 @@ test.describe("Application Navigation E2E", () => {
   }) => {
     await page.goto("/");
 
-    await expect(page.locator("h1")).toContainText("Material Design");
+    await expect(
+      page.getByRole("heading", {
+        level: 1,
+        name: "Nowoczesny interfejs w stylu",
+      })
+    ).toBeVisible();
 
     await page.getByRole("main").getByRole("link", { name: /O mnie/i }).click();
     await expect(page).toHaveURL(/\/about$/);
-    await expect(page.locator("h1")).toHaveText("O mnie");
+    await expect(
+      page.getByRole("heading", { level: 1, name: "O mnie" })
+    ).toBeVisible();
 
     await page
       .getByRole("navigation", { name: "Nawigacja główna" })
       .getByRole("link", { name: "Technologie" })
       .click();
     await expect(page).toHaveURL(/\/technologies$/);
-    await expect(page.locator("h1")).toHaveText("Użyte technologie");
-    await expect(page.getByText("Next.js 16")).toBeVisible();
-    await expect(page.getByText("React 19")).toBeVisible();
-    await expect(page.getByText("Tailwind CSS 4")).toBeVisible();
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Użyte technologie" })
+    ).toBeVisible();
+    await expect(
+      page.getByRole("heading", { level: 2, name: /Next\.js/ })
+    ).toBeVisible();
+    await expect(
+      page.getByRole("heading", { level: 2, name: /React/ })
+    ).toBeVisible();
+    await expect(
+      page.getByRole("heading", { level: 2, name: /Tailwind CSS/ })
+    ).toBeVisible();
 
     await page.getByRole("main").getByRole("link", { name: /Strona główna/i }).click();
     await expect(page).toHaveURL(/\/$/);
-    await expect(page.locator("h1")).toContainText("Material Design");
+    await expect(
+      page.getByRole("heading", {
+        level: 1,
+        name: "Nowoczesny interfejs w stylu",
+      })
+    ).toBeVisible();
   });
 
   test("returns 404 for removed legacy Polish routes", async ({ page }) => {

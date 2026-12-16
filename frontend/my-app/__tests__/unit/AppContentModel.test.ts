@@ -25,6 +25,7 @@ describe("AppContentModel", () => {
       { href: "/about", label: "O mnie" },
       { href: "/technologies", label: "Technologie" },
       { href: "/nasa", label: "NASA" },
+      { href: "/articles", label: "Artykuły" },
     ]);
   });
 

@@ -2,14 +2,12 @@ import type {
   RawNasaSearchResponse,
   WelcomeResponse,
 } from "./NasaMediaEntry";
+import { DEFAULT_API_BASE_URL } from "./apiConfig";
 
 export interface NasaRepository {
   fetchWelcome(): Promise<WelcomeResponse>;
   search(query: string): Promise<RawNasaSearchResponse>;
 }
-
-const DEFAULT_API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000";
 
 /**
  * Singleton HTTP client communicating with the FastAPI NASA backend.

@@ -18,6 +18,7 @@ describe("NavigationController", () => {
       { href: "/about", label: "O mnie" },
       { href: "/technologies", label: "Technologie" },
       { href: "/nasa", label: "NASA" },
+      { href: "/articles", label: "Artykuły" },
     ]);
   });
 
@@ -52,5 +53,6 @@ describe("NavigationController", () => {
     expect(controller.isActiveRoute("/about-us", "/about")).toBe(false);
     expect(controller.isActiveRoute("/technologies", "/technologies")).toBe(true);
     expect(controller.isActiveRoute("/technologies", "/about")).toBe(false);
+    expect(controller.isActiveRoute("/articles", "/articles")).toBe(true);
   });
 });

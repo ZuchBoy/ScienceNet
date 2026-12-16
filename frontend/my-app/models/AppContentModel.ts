@@ -10,11 +10,13 @@ const HOME_ROUTE = "/";
 const ABOUT_ROUTE = "/about";
 const TECHNOLOGIES_ROUTE = "/technologies";
 const NASA_ROUTE = "/nasa";
+const ARTICLES_ROUTE = "/articles";
 
 const HOME_LABEL = "Strona główna";
 const ABOUT_LABEL = "O mnie";
 const TECHNOLOGIES_LABEL = "Technologie";
 const NASA_LABEL = "NASA";
+const ARTICLES_LABEL = "Artykuły";
 
 /**
  * Singleton repository storing static application content in Polish UI copy
@@ -28,6 +30,7 @@ export class AppContentModel implements ContentRepository {
     { href: ABOUT_ROUTE, label: ABOUT_LABEL },
     { href: TECHNOLOGIES_ROUTE, label: TECHNOLOGIES_LABEL },
     { href: NASA_ROUTE, label: NASA_LABEL },
+    { href: ARTICLES_ROUTE, label: ARTICLES_LABEL },
   ];
 
   private readonly homeContent: HomeContent = {

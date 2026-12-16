@@ -23,12 +23,15 @@ describe("MVC Pages Integration", () => {
     const homeLink = screen.getByRole("link", { name: "Strona główna" });
     const aboutLink = screen.getByRole("link", { name: "O mnie" });
     const techLink = screen.getByRole("link", { name: "Technologie" });
+    const articlesLink = screen.getByRole("link", { name: "Artykuły" });
 
     expect(homeLink.getAttribute("href")).toBe("/");
     expect(aboutLink.getAttribute("href")).toBe("/about");
     expect(techLink.getAttribute("href")).toBe("/technologies");
+    expect(articlesLink.getAttribute("href")).toBe("/articles");
 
     expect(techLink.className).toContain("bg-primary-container");
+    expect(articlesLink.className).not.toContain("bg-primary-container");
     expect(aboutLink.className).not.toContain("bg-primary-container");
   });
 
