@@ -22,10 +22,26 @@ class NasaMediaRepository:
             cls._instance._db_manager = db_manager
         return cls._instance
 
-    async def get_search_cache(self, query: str) -> dict[str, Any] | None:
-        """Fetch a cached search entry by normalized query string."""
+    async def get_search_cache(
+        self,
+        query: str,
+        page: int = 1,
+        page_size: int = 100,
+    ) -> dict[str, Any] | None:
+        """Fetch a cached search entry for the query and requested page."""
         collection = self._db_manager.get_collection(NASA_SEARCH_CACHE_COLLECTION)
-        return await collection.find_one({"query": query})
+        cache = await collection.find_one(
+            {"query": query, "page": page, "page_size": page_size}
+        )
+        if cache is None and page == 1 and page_size == 100:
+            cache = await collection.find_one(
+                {
+                    "query": query,
+                    "page": {"$exists": False},
+                    "page_size": {"$exists": False},
+                }
+            )
+        return cache
 
     async def upsert_search_cache(
         self,
@@ -34,18 +50,21 @@ class NasaMediaRepository:
         fetched_at: datetime,
         response_metadata: dict[str, Any] | None = None,
         collection_metadata: dict[str, Any] | None = None,
+        page: int = 1,
+        page_size: int = 100,
     ) -> None:
-        """Insert or update the daily UTC search cache entry for a query."""
+        """Insert or update the daily UTC cache entry for a query page."""
         if fetched_at.tzinfo is None:
             fetched_at = fetched_at.replace(tzinfo=timezone.utc)
         utc_dt = fetched_at.astimezone(timezone.utc)
         collection = self._db_manager.get_collection(NASA_SEARCH_CACHE_COLLECTION)
-        await self._upsert_by_unique_field(
+        await self._upsert_by_filter(
             collection,
-            "query",
-            query,
+            {"query": query, "page": page, "page_size": page_size},
             {
                 "query": query,
+                "page": page,
+                "page_size": page_size,
                 "nasa_ids": nasa_ids,
                 "fetched_at": utc_dt,
                 "fetched_date": utc_dt.date().isoformat(),
@@ -80,7 +99,16 @@ class NasaMediaRepository:
         value: str,
         document: dict[str, Any],
     ) -> None:
-        filter_doc = {field: value}
+        await NasaMediaRepository._upsert_by_filter(
+            collection, {field: value}, document
+        )
+
+    @staticmethod
+    async def _upsert_by_filter(
+        collection: Any,
+        filter_doc: dict[str, Any],
+        document: dict[str, Any],
+    ) -> None:
         update_doc = {"$set": document}
         try:
             await collection.update_one(filter_doc, update_doc, upsert=True)

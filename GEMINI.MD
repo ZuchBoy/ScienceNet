@@ -4,7 +4,7 @@ Read and follow these files as well:
 
 @AGENTS.md
 @SKILLS.md
-@frontend/my-app/AGENTS.md
+@frontend/AGENTS.md
 
 ## Language
 

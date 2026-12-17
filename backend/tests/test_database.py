@@ -8,13 +8,39 @@ class FakeCollection:
     def __init__(self, name: str, fail_index: bool = False):
         self.name = name
         self.fail_index = fail_index
-        self.indexes: list[tuple[str, bool]] = []
+        self.indexes: list[tuple[str | list[tuple[str, int]], bool]] = []
 
-    async def create_index(self, field: str, unique: bool = False) -> str:
+    async def create_index(
+        self,
+        field: str | list[tuple[str, int]],
+        unique: bool = False,
+    ) -> str:
         if self.fail_index:
             raise PyMongoError("index creation failed")
-        self.indexes.append((field, unique))
-        return f"{field}_1"
+        if (field, unique) not in self.indexes:
+            self.indexes.append((field, unique))
+        keys = [(field, 1)] if isinstance(field, str) else field
+        return "_".join(f"{key}_{direction}" for key, direction in keys)
+
+    async def index_information(self) -> dict[str, dict]:
+        information = {}
+        for field, unique in self.indexes:
+            keys = [(field, 1)] if isinstance(field, str) else field
+            name = "_".join(f"{key}_{direction}" for key, direction in keys)
+            information[name] = {"key": keys, "unique": unique}
+        return information
+
+    async def drop_index(self, name: str) -> None:
+        self.indexes = [
+            (field, unique)
+            for field, unique in self.indexes
+            if self._index_name(field) != name
+        ]
+
+    @staticmethod
+    def _index_name(field: str | list[tuple[str, int]]) -> str:
+        keys = [(field, 1)] if isinstance(field, str) else field
+        return "_".join(f"{key}_{direction}" for key, direction in keys)
 
 
 class FakeAdmin:
@@ -107,7 +133,7 @@ async def test_connect_creates_indexes_and_returns_collections(reset_database_ma
     media_col = reset_database_manager.get_collection("nasa_media")
     cache_col = reset_database_manager.get_collection("nasa_search_cache")
     assert media_col.indexes == [("nasa_id", True)]
-    assert cache_col.indexes == [("query", True)]
+    assert cache_col.indexes == [([("query", 1), ("page", 1), ("page_size", 1)], True)]
 
     # Calling connect again while connected should be a no-op
     await reset_database_manager.connect(client_factory=factory)
@@ -119,6 +145,25 @@ async def test_connect_creates_indexes_and_returns_collections(reset_database_ma
     await reset_database_manager.close()
     assert created_clients[0].closed is True
     assert await reset_database_manager.ping() is False
+
+
+@pytest.mark.anyio
+async def test_ensure_indexes_replaces_legacy_query_only_cache_index(
+    reset_database_manager,
+):
+    mongo_client = FakeMongoClient("mongodb://localhost:27017")
+    reset_database_manager._client = mongo_client
+    reset_database_manager._db = mongo_client["sciencenet_test"]
+    cache_collection = reset_database_manager.get_collection("nasa_search_cache")
+    cache_collection.indexes.append(("query", True))
+
+    await reset_database_manager.ensure_indexes()
+
+    assert ("query", True) not in cache_collection.indexes
+    assert (
+        [("query", 1), ("page", 1), ("page_size", 1)],
+        True,
+    ) in cache_collection.indexes
 
 
 @pytest.mark.anyio

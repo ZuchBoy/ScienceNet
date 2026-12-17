@@ -36,6 +36,24 @@ async def test_nasa_api_client_search_success():
 
 
 @pytest.mark.anyio
+async def test_nasa_api_client_passes_page_and_page_size():
+    captured = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["params"] = dict(request.url.params)
+        return httpx.Response(200, json={"collection": {"items": []}})
+
+    client = NasaApiClient(transport=httpx.MockTransport(handler))
+    original_transport = client._transport
+    try:
+        await client.search("mars", page=2, page_size=5)
+    finally:
+        client._transport = original_transport
+
+    assert captured["params"] == {"q": "mars", "page": "2", "page_size": "5"}
+
+
+@pytest.mark.anyio
 async def test_nasa_api_client_search_http_status_error():
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(503, json={"reason": "Service Unavailable"})

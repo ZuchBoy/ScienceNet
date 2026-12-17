@@ -10,12 +10,44 @@ class FakeCollection:
     def __init__(self, fail_duplicate_upsert: bool = False):
         self.fail_duplicate_upsert = fail_duplicate_upsert
         self.updates: list[tuple[dict, dict, dict]] = []
+        self.finds: list[dict] = []
+        self.documents: list[dict] = []
+
+    async def find_one(self, filter_doc: dict):
+        self.finds.append(filter_doc)
+        return next(
+            (
+                document
+                for document in self.documents
+                if all(
+                    (
+                        (key in document) is value["$exists"]
+                        if isinstance(value, dict) and "$exists" in value
+                        else document.get(key) == value
+                    )
+                    for key, value in filter_doc.items()
+                )
+            ),
+            None,
+        )
 
     async def update_one(self, filter_doc: dict, update_doc: dict, **options):
         self.updates.append((filter_doc, update_doc, options))
         if self.fail_duplicate_upsert and options.get("upsert") is True:
             self.fail_duplicate_upsert = False
             raise DuplicateKeyError("concurrent insert created duplicate key")
+        existing = next(
+            (
+                document
+                for document in self.documents
+                if all(document.get(key) == value for key, value in filter_doc.items())
+            ),
+            None,
+        )
+        if existing is not None:
+            existing.update(update_doc["$set"])
+        elif options.get("upsert"):
+            self.documents.append(dict(update_doc["$set"]))
 
 
 class FakeDatabaseManager:
@@ -72,3 +104,48 @@ async def test_search_cache_upsert_recovers_from_concurrent_duplicate_key(reposi
     assert stored["fetched_date"] == "2025-05-10"
     assert stored["response_metadata"] == {"trace": "nasa"}
     assert stored["collection_metadata"] == {"version": "1.0"}
+
+
+@pytest.mark.anyio
+async def test_search_cache_is_scoped_to_query_page_and_page_size(repository):
+    repo, collection = repository
+    collection.fail_duplicate_upsert = False
+    fetched_at = datetime(2025, 5, 10, 23, 55, tzinfo=timezone.utc)
+
+    await repo.upsert_search_cache(
+        "mars",
+        ["NASA-6"],
+        fetched_at,
+        page=2,
+        page_size=5,
+    )
+    cached = await repo.get_search_cache("mars", page=2, page_size=5)
+
+    assert collection.updates[-1][0] == {
+        "query": "mars",
+        "page": 2,
+        "page_size": 5,
+    }
+    assert cached is not None
+    assert cached["nasa_ids"] == ["NASA-6"]
+    assert cached["page"] == 2
+    assert cached["page_size"] == 5
+    assert await repo.get_search_cache("mars", page=1, page_size=5) is None
+
+
+@pytest.mark.anyio
+async def test_default_search_can_reuse_legacy_query_only_cache(repository):
+    repo, collection = repository
+    collection.documents.append(
+        {
+            "query": "mars",
+            "nasa_ids": ["NASA-1"],
+            "fetched_date": "2025-05-10",
+        }
+    )
+
+    cached = await repo.get_search_cache("mars")
+
+    assert cached is not None
+    assert cached["nasa_ids"] == ["NASA-1"]
+    assert await repo.get_search_cache("mars", page=1, page_size=5) is None

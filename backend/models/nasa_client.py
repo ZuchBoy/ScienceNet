@@ -19,14 +19,24 @@ class NasaApiClient:
             cls._instance._transport = transport
         return cls._instance
 
-    async def search(self, query: str) -> dict[str, Any]:
+    async def search(
+        self,
+        query: str,
+        page: int | None = None,
+        page_size: int | None = None,
+    ) -> dict[str, Any]:
         """Fetch search results for the given query from the NASA API."""
         try:
+            params: dict[str, str | int] = {"q": query}
+            if page is not None:
+                params["page"] = page
+            if page_size is not None:
+                params["page_size"] = page_size
             async with httpx.AsyncClient(
                 transport=self._transport,
                 timeout=10.0,
             ) as client:
-                response = await client.get(NASA_SEARCH_URL, params={"q": query})
+                response = await client.get(NASA_SEARCH_URL, params=params)
                 response.raise_for_status()
                 return response.json()
         except httpx.HTTPStatusError as exc:

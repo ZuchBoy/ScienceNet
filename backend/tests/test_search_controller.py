@@ -1,13 +1,22 @@
+import logging
+import json
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 
+import httpx
 import pytest
 from fastapi import HTTPException
 from pymongo.errors import PyMongoError
 
+from config import Settings
 from controllers.search_controller import SearchController
 from models.database import DatabaseNotConnectedError
-from models.translation_service import ItemTranslationResult, TranslationStatus
+from models.translation_service import (
+    ItemTranslationResult,
+    TranslationRequest,
+    TranslationService,
+    TranslationStatus,
+)
 
 NOW = datetime(2025, 5, 10, 23, 55, tzinfo=timezone.utc)
 
@@ -59,33 +68,55 @@ def stored_media(item, status=TranslationStatus.COMPLETED):
 class StubNasaClient:
     def __init__(self, payload=None, error=None):
         self.payload = payload or nasa_response()
+        self.payload_by_page: dict[int, dict] = {}
         self.error = error
         self.queries: list[str] = []
+        self.requests: list[tuple[str, int | None, int | None]] = []
 
-    async def search(self, query: str):
+    async def search(
+        self,
+        query: str,
+        page: int | None = None,
+        page_size: int | None = None,
+    ):
         self.queries.append(query)
+        self.requests.append((query, page, page_size))
         if self.error is not None:
             raise self.error
-        return deepcopy(self.payload)
+        return deepcopy(self.payload_by_page.get(page or 1, self.payload))
 
 
 class StubRepository:
     def __init__(self):
         self.cache = None
+        self.caches: dict[tuple[str, int, int], dict] = {}
         self.media: dict[str, dict] = {}
         self.cache_queries: list[str] = []
+        self.cache_requests: list[tuple[str, int, int]] = []
         self.media_queries: list[list[str]] = []
         self.media_upserts: list[dict] = []
         self.cache_upserts: list[dict] = []
         self.fail_get_cache = None
         self.fail_upsert_media = False
 
-    async def get_search_cache(self, query: str):
+    async def get_search_cache(
+        self,
+        query: str,
+        page: int = 1,
+        page_size: int = 100,
+    ):
         self.cache_queries.append(query)
+        self.cache_requests.append((query, page, page_size))
         if self.fail_get_cache is not None:
             raise self.fail_get_cache
-        if self.cache and self.cache.get("query") == query:
-            return deepcopy(self.cache)
+        cache = self.caches.get((query, page, page_size), self.cache)
+        if (
+            cache
+            and cache.get("query") == query
+            and cache.get("page", 1) == page
+            and cache.get("page_size", 100) == page_size
+        ):
+            return deepcopy(cache)
         return None
 
     async def get_media_by_ids(self, nasa_ids: list[str]):
@@ -110,9 +141,13 @@ class StubRepository:
         fetched_at: datetime,
         response_metadata=None,
         collection_metadata=None,
+        page: int = 1,
+        page_size: int = 100,
     ):
         saved = {
             "query": query,
+            "page": page,
+            "page_size": page_size,
             "nasa_ids": list(nasa_ids),
             "fetched_at": fetched_at,
             "fetched_date": fetched_at.date().isoformat(),
@@ -121,25 +156,32 @@ class StubRepository:
         }
         self.cache_upserts.append(saved)
         self.cache = saved
+        self.caches[(query, page, page_size)] = saved
 
 
 class StubTranslationService:
+    batch_size = 5
+
     def __init__(self, failed_titles=None):
         self.failed_titles = set(failed_titles or [])
         self.calls: list[tuple[str, str]] = []
 
-    async def translate_item_fields(self, title: str, description: str):
-        self.calls.append((title, description))
-        if title in self.failed_titles:
-            return ItemTranslationResult(
-                status=TranslationStatus.TRANSLATION_FAILED,
-                error="translation unavailable",
-            )
-        return ItemTranslationResult(
-            status=TranslationStatus.COMPLETED,
-            title=f"PL:{title}" if title else "",
-            description=f"PL:{description}" if description else "",
-        )
+    async def translate_items(self, items: list[TranslationRequest]):
+        results = {}
+        for item in items:
+            self.calls.append((item.title, item.description))
+            if item.title in self.failed_titles:
+                results[item.nasa_id] = ItemTranslationResult(
+                    status=TranslationStatus.TRANSLATION_FAILED,
+                    error="translation unavailable",
+                )
+            else:
+                results[item.nasa_id] = ItemTranslationResult(
+                    status=TranslationStatus.COMPLETED,
+                    title=f"PL:{item.title}" if item.title else "",
+                    description=f"PL:{item.description}" if item.description else "",
+                )
+        return results
 
 
 @pytest.fixture
@@ -172,9 +214,17 @@ def search_setup():
         controller._utc_now = original_clock
 
 
-def cache_entry(query: str, nasa_ids: list[str], fetched_at: datetime):
+def cache_entry(
+    query: str,
+    nasa_ids: list[str],
+    fetched_at: datetime,
+    page: int = 1,
+    page_size: int = 100,
+):
     return {
         "query": query,
+        "page": page,
+        "page_size": page_size,
         "nasa_ids": nasa_ids,
         "fetched_at": fetched_at,
         "response_metadata": {"source": "NASA"},
@@ -200,6 +250,7 @@ async def test_cache_miss_fetches_translates_and_caches_ordered_items(search_set
     result = await controller.search_images("  Supernova \n   Remnant ")
 
     assert client.queries == ["supernova remnant"]
+    assert client.requests == [("supernova remnant", 1, 100)]
     assert repository.cache_queries == ["supernova remnant"]
     assert translator.calls == [
         ("Supernova", "English description"),
@@ -220,6 +271,38 @@ async def test_cache_miss_fetches_translates_and_caches_ordered_items(search_set
 
 
 @pytest.mark.anyio
+async def test_paginated_searches_use_distinct_cache_entries_and_nasa_pages(
+    search_setup,
+):
+    controller, client, repository, translator, _clock = search_setup
+    client.payload_by_page = {
+        1: nasa_response(nasa_item("NASA-1", "First page")),
+        2: nasa_response(nasa_item("NASA-2", "Second page")),
+    }
+
+    first_page = await controller.search_images("Mars", page=1, page_size=5)
+    second_page = await controller.search_images("Mars", page=2, page_size=5)
+
+    assert client.requests == [("mars", 1, 5), ("mars", 2, 5)]
+    assert [response_item_id(item) for item in first_page["collection"]["items"]] == [
+        "NASA-1"
+    ]
+    assert [response_item_id(item) for item in second_page["collection"]["items"]] == [
+        "NASA-2"
+    ]
+    assert repository.cache_requests == [("mars", 1, 5), ("mars", 2, 5)]
+    assert set(repository.caches) == {("mars", 1, 5), ("mars", 2, 5)}
+    assert [title for title, _description in translator.calls] == [
+        "First page",
+        "Second page",
+    ]
+
+    await controller.search_images("Mars", page=1, page_size=5)
+    assert client.requests == [("mars", 1, 5), ("mars", 2, 5)]
+    assert len(translator.calls) == 2
+
+
+@pytest.mark.anyio
 async def test_same_utc_day_cache_hit_returns_stored_items_without_nasa_or_translation(
     search_setup,
 ):
@@ -235,6 +318,27 @@ async def test_same_utc_day_cache_hit_returns_stored_items_without_nasa_or_trans
     assert [response_item_id(item) for item in items] == ["NASA-2", "NASA-1"]
     assert items[0]["data"][0]["title"] == "PL:Second"
     assert result["source"] == "NASA"
+    assert client.queries == []
+    assert translator.calls == []
+
+
+@pytest.mark.anyio
+async def test_stream_cache_hit_yields_cached_items_without_fetching_or_translating(
+    search_setup,
+):
+    controller, client, repository, translator, _clock = search_setup
+    repository.cache = cache_entry("supernova", ["NASA-2", "NASA-1"], NOW)
+    repository.media = {
+        "NASA-1": stored_media(nasa_item("NASA-1", "First")),
+        "NASA-2": stored_media(nasa_item("NASA-2", "Second")),
+    }
+
+    events = [event async for event in controller.stream_images("Supernova")]
+
+    items = [event["item"] for event in events if event["type"] == "item"]
+    assert [response_item_id(item) for item in items] == ["NASA-2", "NASA-1"]
+    assert events[0]["type"] == "metadata"
+    assert events[-1] == {"type": "done", "count": 2}
     assert client.queries == []
     assert translator.calls == []
 
@@ -331,6 +435,100 @@ async def test_partial_translation_failure_does_not_fail_search(search_setup):
         "translation_failed",
         "completed",
     ]
+
+
+@pytest.mark.anyio
+async def test_invalid_completed_translation_is_logged_by_field(search_setup, caplog):
+    controller, client, repository, _translator, _clock = search_setup
+    title = "Untranslated English title"
+    client.payload = nasa_response(nasa_item("NASA-1", title))
+
+    class InvalidTranslationService:
+        async def translate_items(self, items: list[TranslationRequest]):
+            return {
+                item.nasa_id: ItemTranslationResult(
+                    status=TranslationStatus.COMPLETED,
+                    title=title,
+                    description="Przetłumaczony opis",
+                )
+                for item in items
+            }
+
+    controller._translation_service = InvalidTranslationService()
+    caplog.set_level(logging.WARNING, logger="controllers.search_controller")
+
+    response = await controller.search_images("Supernova")
+    response_metadata = response["collection"]["items"][0]["data"][0]
+
+    assert response_metadata["translation_status"] == "translation_failed"
+    assert response_metadata["title_pl"] is None
+    assert "field=title category=validation_error" in caplog.text
+    assert title not in caplog.text
+    assert repository.media["NASA-1"]["translation_status"] == "translation_failed"
+
+
+@pytest.mark.anyio
+async def test_description_limit_does_not_change_stored_english_content(search_setup):
+    controller, client, repository, _translator, _clock = search_setup
+    description = "English original description " * 20
+    client.payload = nasa_response(nasa_item("NASA-1", "Stored title", description))
+    requests: list[dict[str, str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        items = json.loads(body["messages"][1]["content"])
+        requests.extend(items)
+        translations = [
+            {
+                "nasa_id": item["nasa_id"],
+                "title_pl": f"PL:{item['title_en']}",
+                "description_pl": f"PL:{item['description_en']}",
+            }
+            for item in items
+        ]
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {"message": {"content": json.dumps({"translations": translations})}}
+                ]
+            },
+        )
+
+    service = TranslationService()
+    original_transport = service._transport
+    original_settings = service._settings
+    controller._translation_service = TranslationService(
+        transport=httpx.MockTransport(handler),
+        settings=Settings(
+            _env_file=None,
+            groq_api_key="test-groq-key",
+            groq_api_url="https://groq.example.test/openai/v1",
+            groq_model="test/model",
+            groq_max_retries=0,
+        ),
+    )
+
+    try:
+        await controller.search_images("Supernova")
+    finally:
+        service._transport = original_transport
+        service._settings = original_settings
+
+    document = repository.media["NASA-1"]
+    metadata = document["nasa_item"]["data"][0]
+    expected_description = description[:300].rsplit(" ", 1)[0].rstrip()
+
+    assert requests == [
+        {
+            "nasa_id": "NASA-1",
+            "title_en": "Stored title",
+            "description_en": expected_description,
+        }
+    ]
+    assert document["description_en"] == description
+    assert metadata["description"] == description
+    assert document["description_pl"] == f"PL:{expected_description}"
 
 
 @pytest.mark.anyio

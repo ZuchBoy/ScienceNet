@@ -59,7 +59,19 @@ class DatabaseManager:
         """Create required unique indexes for NASA media and search cache."""
         db = self.get_database()
         await db["nasa_media"].create_index("nasa_id", unique=True)
-        await db["nasa_search_cache"].create_index("query", unique=True)
+        search_cache = db["nasa_search_cache"]
+        await search_cache.create_index(
+            [("query", 1), ("page", 1), ("page_size", 1)],
+            unique=True,
+        )
+        indexes = await search_cache.index_information()
+        for name, details in indexes.items():
+            if (
+                name != "_id_"
+                and details.get("unique")
+                and details.get("key") == [("query", 1)]
+            ):
+                await search_cache.drop_index(name)
 
     def get_database(self) -> Any:
         """Return the active database instance or raise if disconnected."""
